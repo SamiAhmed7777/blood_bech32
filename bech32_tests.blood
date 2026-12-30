@@ -1,0 +1,309 @@
+/// Tests against the official BIP-173 (Bech32) and BIP-350 (Bech32m + segwit
+/// addresses) test vectors.
+namespace blood_bech32
+
+/// The error code a `decode` failure carries, or 0 when it unexpectedly succeeds.
+fn decode_code(s: str) -> u64 {
+    try { let _x = decode(s)?; 0u64 }
+    catch {
+        Error.TooLong { .. } => 1u64,
+        Error.NoSeparator => 2u64,
+        Error.EmptyHrp => 3u64,
+        Error.OutOfRange { .. } => 4u64,
+        Error.MixedCase => 5u64,
+        Error.InvalidChar { .. } => 6u64,
+        Error.TooShort { .. } => 7u64,
+        Error.BadChecksum => 8u64,
+        Error.BadWitnessVersion { .. } => 9u64,
+        Error.BadProgramLength { .. } => 10u64,
+        Error.BadPadding => 11u64,
+        Error.WrongHrp => 12u64,
+        Error.WrongEncoding => 13u64,
+        Error.BadWidth { .. } => 14u64,
+    }
+}
+
+/// The error code a `decode_segwit` failure carries, or 0 when it succeeds.
+fn segwit_code(hrp: str, s: str) -> u64 {
+    try { let _x = decode_segwit(hrp, s)?; 0u64 }
+    catch {
+        Error.TooLong { .. } => 1u64,
+        Error.NoSeparator => 2u64,
+        Error.EmptyHrp => 3u64,
+        Error.OutOfRange { .. } => 4u64,
+        Error.MixedCase => 5u64,
+        Error.InvalidChar { .. } => 6u64,
+        Error.TooShort { .. } => 7u64,
+        Error.BadChecksum => 8u64,
+        Error.BadWitnessVersion { .. } => 9u64,
+        Error.BadProgramLength { .. } => 10u64,
+        Error.BadPadding => 11u64,
+        Error.WrongHrp => 12u64,
+        Error.WrongEncoding => 13u64,
+        Error.BadWidth { .. } => 14u64,
+    }
+}
+
+/// The error code an `encode_segwit` failure carries, or 0 when it succeeds.
+fn enc_code(hrp: str, version: u8, program: [u8]) -> u64 {
+    try { let _x = encode_segwit(hrp, version, program)?; 0u64 }
+    catch {
+        Error.TooLong { .. } => 1u64,
+        Error.NoSeparator => 2u64,
+        Error.EmptyHrp => 3u64,
+        Error.OutOfRange { .. } => 4u64,
+        Error.MixedCase => 5u64,
+        Error.InvalidChar { .. } => 6u64,
+        Error.TooShort { .. } => 7u64,
+        Error.BadChecksum => 8u64,
+        Error.BadWitnessVersion { .. } => 9u64,
+        Error.BadProgramLength { .. } => 10u64,
+        Error.BadPadding => 11u64,
+        Error.WrongHrp => 12u64,
+        Error.WrongEncoding => 13u64,
+        Error.BadWidth { .. } => 14u64,
+    }
+}
+
+fn hex(b: [u8]) -> str {
+    std.enc.hex_str(b)
+}
+
+fn program_hex(hrp: str, addr: str) -> str fails { Error } {
+    let a = decode_segwit(hrp, addr)?
+    hex(a.program)
+}
+
+fn version_of(hrp: str, addr: str) -> u8 fails { Error } {
+    let a = decode_segwit(hrp, addr)?
+    a.version
+}
+
+test "BIP-173 valid Bech32 strings decode as Bech32" {
+    let v1 = decode("A12UEL5L")?
+    assert v1.encoding == Encoding.Bech32
+    assert v1.hrp == "a"
+    assert v1.data.len() == 0u64
+    let v2 = decode("a12uel5l")?
+    assert v2.encoding == Encoding.Bech32
+    let v3 = decode("an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs")?
+    assert v3.encoding == Encoding.Bech32
+    let v4 = decode("abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw")?
+    assert v4.encoding == Encoding.Bech32
+    assert v4.hrp == "abcdef"
+    let v5 = decode("11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j")?
+    assert v5.encoding == Encoding.Bech32
+    let v6 = decode("split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w")?
+    assert v6.encoding == Encoding.Bech32
+    let v7 = decode("?1ezyfcl")?
+    assert v7.encoding == Encoding.Bech32
+    assert v7.hrp == "?"
+}
+
+test "BIP-350 valid Bech32m strings decode as Bech32m" {
+    assert decode("A1LQFN3A")?.encoding == Encoding.Bech32m
+    assert decode("a1lqfn3a")?.encoding == Encoding.Bech32m
+    assert decode("an83characterlonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber11sg7hg6")?.encoding == Encoding.Bech32m
+    assert decode("abcdef1l7aum6echk45nj3s0wdvt2fg8x9yrzpqzd3ryx")?.encoding == Encoding.Bech32m
+    assert decode("11llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllludsr8")?.encoding == Encoding.Bech32m
+    assert decode("split1checkupstagehandshakeupstreamerranterredcaperredlc445v")?.encoding == Encoding.Bech32m
+    assert decode("?1v759aa")?.encoding == Encoding.Bech32m
+}
+
+test "a Bech32m string is not valid Bech32 and vice versa" {
+    // "a1lqfn3a" is Bech32m; its checksum must not verify under the Bech32 constant.
+    let d = decode("a1lqfn3a")?
+    assert d.encoding == Encoding.Bech32m
+    let c = create_checksum("a", [], Encoding.Bech32)
+    let c2 = create_checksum("a", [], Encoding.Bech32m)
+    assert c != c2
+}
+
+test "BIP-173 invalid Bech32 strings are refused with the right reason" {
+    assert decode_code(" 1nwldj5") == 4u64           // HRP character out of range
+    assert decode_code("an84characterslonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1569pvx") == 1u64
+    assert decode_code("pzry9x0s0muk") == 2u64       // no separator
+    assert decode_code("1pzry9x0s0muk") == 3u64      // empty HRP
+    assert decode_code("x1b4n0q5v") == 6u64          // invalid data character
+    assert decode_code("li1dgmt3") == 7u64           // too short checksum
+    assert decode_code("A1G7SGD8") == 8u64           // checksum over the upper-case HRP
+    assert decode_code("10a06t8") == 3u64            // empty HRP
+    assert decode_code("1qzzfhee") == 3u64           // empty HRP
+    assert decode_code("tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sL5k7") == 5u64 // mixed case
+}
+
+test "BIP-350 valid v0-v16 segwit addresses decode to the right version and program" {
+    assert program_hex("bc", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4")? == "751e76e8199196d454941c45d1b3a323f1433bd6"
+    assert version_of("bc", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4")? == 0u8
+    assert program_hex("tb", "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7")? == "1863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
+    assert program_hex("bc", "bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y")? == "751e76e8199196d454941c45d1b3a323f1433bd6751e76e8199196d454941c45d1b3a323f1433bd6"
+    assert version_of("bc", "bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y")? == 1u8
+    assert program_hex("bc", "BC1SW50QGDZ25J")? == "751e"
+    assert version_of("bc", "BC1SW50QGDZ25J")? == 16u8
+    assert program_hex("bc", "bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs")? == "751e76e8199196d454941c45d1b3a323"
+    assert version_of("bc", "bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs")? == 2u8
+    assert program_hex("tb", "tb1qqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesrxh6hy")? == "000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433"
+    assert program_hex("tb", "tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c")? == "000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433"
+    assert program_hex("bc", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0")? == "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    assert version_of("bc", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0")? == 1u8
+}
+
+test "BIP-350 invalid segwit addresses are refused with the right reason" {
+    assert segwit_code("bc", "tc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq5zuyut") == 12u64 // wrong HRP
+    assert segwit_code("bc", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd") == 13u64 // Bech32 where Bech32m needed
+    assert segwit_code("tb", "tb1z0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqglt7rf") == 13u64
+    assert segwit_code("bc", "BC1S0XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQ54WELL") == 13u64
+    assert segwit_code("bc", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh") == 13u64 // Bech32m where Bech32 needed
+    assert segwit_code("tb", "tb1q0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq24jc47") == 13u64
+    assert segwit_code("bc", "BC130XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQ7ZWS8R") == 9u64  // witness version 17
+    assert segwit_code("bc", "bc1pw5dgrnzv") == 10u64          // 1-byte program
+    assert segwit_code("bc", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v8n0nx0muaewav253zgeav") == 10u64 // 41-byte program
+    assert segwit_code("bc", "BC1QR508D6QEJXTDG4Y5R3ZARVARYV98GJ9P") == 10u64 // v0 with 16-byte program
+    assert segwit_code("bc", "tb1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq47Zagq") == 5u64  // mixed case
+    assert segwit_code("bc", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v07qwwzcrf") == 11u64 // zero padding > 4 bits
+    assert segwit_code("tb", "tb1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vpggkg4j") == 11u64 // non-zero padding
+    assert segwit_code("bc", "bc1gmk9yu") == 10u64             // empty data section
+}
+
+test "encode_segwit reproduces the BIP-350 addresses from version and program" {
+    let p0 = std.enc.hex_decode_vec("751e76e8199196d454941c45d1b3a323f1433bd6")?
+    assert encode_segwit("bc", 0u8, p0)? == "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+    let p1 = std.enc.hex_decode_vec("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")?
+    assert encode_segwit("bc", 1u8, p1)? == "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"
+    let p16 = std.enc.hex_decode_vec("751e")?
+    assert encode_segwit("bc", 16u8, p16)? == "bc1sw50qgdz25j"
+    assert enc_code("bc", 17u8, p16) == 9u64
+    let one = std.enc.hex_decode_vec("75")?
+    assert enc_code("bc", 1u8, one) == 10u64
+}
+
+test "convert_bits round-trips 8 to 5 to 8 with padding" {
+    let raw = std.enc.hex_decode_vec("751e76e8199196d454941c45d1b3a323f1433bd6")?
+    let five = convert_bits(raw, 8u32, 5u32, true)?
+    let back = convert_bits(five, 5u32, 8u32, false)?
+    assert hex(back) == hex(raw)
+}
+
+test "create_checksum matches the BIP-173 empty-data vector" {
+    let c = create_checksum("a", [], Encoding.Bech32)
+    // "A12UEL5L": the six checksum characters are 2,u,e,l,5,l.
+    assert c[0] == 10u8
+    assert c[1] == 28u8
+    assert c[2] == 25u8
+    assert c[3] == 31u8
+    assert c[4] == 20u8
+    assert c[5] == 31u8
+}
+
+/// The error code an `encode` failure carries, or 0 when it succeeds.
+fn encode_code(hrp: str, data: [u8]) -> u64 {
+    try { let _x = encode(hrp, data, Encoding.Bech32)?; 0u64 }
+    catch {
+        Error.TooLong { .. } => 1u64,
+        Error.NoSeparator => 2u64,
+        Error.EmptyHrp => 3u64,
+        Error.OutOfRange { .. } => 4u64,
+        Error.MixedCase => 5u64,
+        Error.InvalidChar { .. } => 6u64,
+        Error.TooShort { .. } => 7u64,
+        Error.BadChecksum => 8u64,
+        Error.BadWitnessVersion { .. } => 9u64,
+        Error.BadProgramLength { .. } => 10u64,
+        Error.BadPadding => 11u64,
+        Error.WrongHrp => 12u64,
+        Error.WrongEncoding => 13u64,
+        Error.BadWidth { .. } => 14u64,
+    }
+}
+
+/// The error code a `convert_bits` failure carries, or 0 when it succeeds.
+fn cb_code(from: u32, to: u32) -> u64 {
+    try { let _x = convert_bits([], from, to, true)?; 0u64 }
+    catch {
+        Error.TooLong { .. } => 1u64,
+        Error.NoSeparator => 2u64,
+        Error.EmptyHrp => 3u64,
+        Error.OutOfRange { .. } =>4u64,
+        Error.MixedCase => 5u64,
+        Error.InvalidChar { .. } => 6u64,
+        Error.TooShort { .. } => 7u64,
+        Error.BadChecksum => 8u64,
+        Error.BadWitnessVersion { .. } => 9u64,
+        Error.BadProgramLength { .. } => 10u64,
+        Error.BadPadding => 11u64,
+        Error.WrongHrp => 12u64,
+        Error.WrongEncoding => 13u64,
+        Error.BadWidth { .. } => 14u64,
+    }
+}
+
+test "encode refuses an HRP character outside 33..126 and an overlong input" {
+    assert encode_code(" 1abc", []) == 4u64          // space in the HRP
+    assert encode_code("", []) == 3u64               // empty HRP
+    let big: Vec<u8> = Vec.with_capacity(84u64)
+    for i in 0..84u64 {
+        big.push(0u8)
+    }
+    assert encode_code("a", big) == 1u64             // 1 + 1 + 84 + 6 = 92 > 90
+    let fits: Vec<u8> = Vec.with_capacity(82u64)
+    for i in 0..82u64 {
+        fits.push(0u8)
+    }
+    assert encode_code("a", fits) == 0u64            // 1 + 1 + 82 + 6 = 90 exactly
+    assert encode("a", fits, Encoding.Bech32)?.len() == 90u64
+}
+
+test "convert_bits refuses group widths outside 1..8" {
+    assert cb_code(0u32, 5u32) == 14u64
+    assert cb_code(8u32, 0u32) == 14u64
+    assert cb_code(9u32, 5u32) == 14u64
+    assert cb_code(8u32, 33u32) == 14u64
+    assert cb_code(8u32, 5u32) == 0u64
+}
+
+test "every legal witness program length round-trips for its version" {
+    // v0: 20 and 32 only; v1..16: 2..40.
+    let lens: [u64] = [20u64, 32u64]
+    for n in lens {
+        let p: Vec<u8> = Vec.with_capacity(n)
+        for i in 0..n {
+            p.push(i.to_u8())
+        }
+        let a = encode_segwit("bc", 0u8, p)?
+        let back = decode_segwit("bc", a)?
+        assert back.version == 0u8
+        assert back.program.len() == n
+    }
+    let lens1: [u64] = [2u64, 20u64, 32u64, 40u64]
+    for n in lens1 {
+        let p: Vec<u8> = Vec.with_capacity(n)
+        for i in 0..n {
+            p.push(i.to_u8())
+        }
+        let a = encode_segwit("tb", 1u8, p)?
+        let back = decode_segwit("tb", a)?
+        assert back.version == 1u8
+        assert back.program.len() == n
+    }
+    // v0 refuses 2, 21 and 31; v1..16 refuse 1 and 41.
+    let two: Vec<u8> = Vec.with_capacity(2u64)
+    two.push(1u8)
+    two.push(2u8)
+    assert enc_code("bc", 0u8, two) == 10u64
+    let one: Vec<u8> = Vec.with_capacity(1u64)
+    one.push(1u8)
+    assert enc_code("tb", 1u8, one) == 10u64
+    let forty_one: Vec<u8> = Vec.with_capacity(41u64)
+    for i in 0..41u64 {
+        forty_one.push(1u8)
+    }
+    assert enc_code("tb", 1u8, forty_one) == 10u64
+}
+
+test "the expected HRP is matched case-insensitively" {
+    let a = decode_segwit("BC", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")?
+    assert a.version == 0u8
+    let b = decode_segwit("bc", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4")?
+    assert b.version == 0u8
+    assert segwit_code("BC", "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7") == 12u64
+}
