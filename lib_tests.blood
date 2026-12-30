@@ -1,0 +1,211 @@
+namespace blood_bech32
+
+priv fn str_of_byte(b: u32) -> str {
+    std.text.from_scalar(b)
+}
+
+test "BIP173 valid bech32 strings decode and re-encode" {
+    let valid: [str; 7] = [
+        "A12UEL5L",
+        "a12uel5l",
+        "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs",
+        "abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw",
+        "11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j",
+        "split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
+        "?1ezyfcl",
+    ]
+    let lower: [str; 7] = [
+        "a12uel5l",
+        "a12uel5l",
+        "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs",
+        "abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw",
+        "11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j",
+        "split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
+        "?1ezyfcl",
+    ]
+    for i in 0..valid.len() {
+        let r = decode(valid[i])?
+        assert r.variant == Variant.Bech32
+        let enc = encode(r.hrp, r.data, r.variant)?
+        assert enc == lower[i]
+        assert is_valid(valid[i])
+    }
+}
+
+test "BIP350 valid bech32m strings decode and re-encode" {
+    let valid: [str; 7] = [
+        "A1LQFN3A",
+        "a1lqfn3a",
+        "an83characterlonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber11sg7hg6",
+        "abcdef1l7aum6echk45nj3s0wdvt2fg8x9yrzpqzd3ryx",
+        "11llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllludsr8",
+        "split1checkupstagehandshakeupstreamerranterredcaperredlc445v",
+        "?1v759aa",
+    ]
+    let lower: [str; 7] = [
+        "a1lqfn3a",
+        "a1lqfn3a",
+        "an83characterlonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber11sg7hg6",
+        "abcdef1l7aum6echk45nj3s0wdvt2fg8x9yrzpqzd3ryx",
+        "11llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllludsr8",
+        "split1checkupstagehandshakeupstreamerranterredcaperredlc445v",
+        "?1v759aa",
+    ]
+    for i in 0..valid.len() {
+        let r = decode(valid[i])?
+        assert r.variant == Variant.Bech32m
+        let enc = encode(r.hrp, r.data, r.variant)?
+        assert enc == lower[i]
+    }
+}
+
+test "bech32 data words decode exactly" {
+    let r = decode("abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw")?
+    assert r.hrp == "abcdef"
+    assert r.data.len() == 32u64
+    for i in 0..32u64 { assert r.data[i] == i.to_u8() }
+    assert r.witness_version.is_none()
+    let enc = encode("a", [], .Bech32)?
+    assert enc == "a12uel5l"
+}
+
+test "BIP173 invalid bech32 strings are rejected" {
+    let bad: [str; 9] = [
+        " 1nwldj5",
+        "an84characterslonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1569pvx",
+        "pzry9x0s0muk",
+        "1pzry9x0s0muk",
+        "x1b4n0q5v",
+        "li1dgmt3",
+        "A1G7SGD8",
+        "10a06t8",
+        "1qzzfhee",
+    ]
+    for i in 0..bad.len() { assert !is_valid(bad[i]) }
+    let s127 = str_of_byte(127u32)
+    s127.push("1axkwrx")
+    assert !is_valid(s127)
+    let s128 = str_of_byte(128u32)
+    s128.push("1eym55h")
+    assert !is_valid(s128)
+}
+
+test "BIP350 invalid bech32m strings are rejected" {
+    let bad: [str; 11] = [
+        "an84characterslonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber11d6pts4",
+        "qyrz8wqd2c9m",
+        "1qyrz8wqd2c9m",
+        "y1b0jsk6g",
+        "lt1igcx5c0",
+        "in1muywd",
+        "mm1crxm3i",
+        "au1s5cgom",
+        "M1VUXWEZ",
+        "16plkw9",
+        "1p2gdwpf",
+    ]
+    for i in 0..bad.len() { assert !is_valid(bad[i]) }
+}
+
+test "BIP350 segwit addresses decode to the right witness program" {
+    let addrs: [str; 8] = [
+        "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",
+        "bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y",
+        "BC1SW50QGDZ25J",
+        "bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs",
+        "tb1qqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesrxh6hy",
+        "tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c",
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+    ]
+    let progs: [str; 8] = [
+        "751e76e8199196d454941c45d1b3a323f1433bd6",
+        "1863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
+        "751e76e8199196d454941c45d1b3a323f1433bd6751e76e8199196d454941c45d1b3a323f1433bd6",
+        "751e",
+        "751e76e8199196d454941c45d1b3a323",
+        "000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433",
+        "000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433",
+        "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+    ]
+    let wvs: [u8; 8] = [
+        0u8,
+        0u8,
+        1u8,
+        16u8,
+        2u8,
+        0u8,
+        1u8,
+        1u8,
+    ]
+    for i in 0..addrs.len() {
+        let a = decode_segwit(addrs[i])?
+        assert a.witness_version == wvs[i]
+        assert std.enc.hex_str(a.program) == progs[i]
+        assert is_valid_segwit(addrs[i])
+    }
+    let enc = encode_segwit("bc", 0u8, std.enc.hex_decode_vec("751e76e8199196d454941c45d1b3a323f1433bd6")?)?
+    assert enc == "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+    let p2wpkh = encode_p2wpkh("bc", std.enc.hex_decode_vec("751e76e8199196d454941c45d1b3a323f1433bd6")?)?
+    assert p2wpkh == "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+    let p2wsh = encode_p2wsh("tb", std.enc.hex_decode_vec("1863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262")?)?
+    assert p2wsh == "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7"
+    let tap = encode_segwit("bc", 1u8, std.enc.hex_decode_vec("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")?)?
+    assert tap == "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"
+}
+
+test "BIP350 invalid segwit addresses are rejected" {
+    let bad: [str; 15] = [
+        "tc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq5zuyut",
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd",
+        "tb1z0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqglt7rf",
+        "BC1S0XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQ54WELL",
+        "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh",
+        "tb1q0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq24jc47",
+        "bc1p38j9r5y49hruaue7wxjce0updqjuyyx0kh56v8s25huc6995vvpql3jow4",
+        "BC130XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQ7ZWS8R",
+        "bc1pw5dgrnzv",
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v8n0nx0muaewav253zgeav",
+        "BC1QR508D6QEJXTDG4Y5R3ZARVARYV98GJ9P",
+        "tb1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq47Zagq",
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v07qwwzcrf",
+        "tb1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vpggkg4j",
+        "bc1gmk9yu",
+    ]
+    for i in 0..bad.len() { assert !is_valid_segwit(bad[i]) }
+}
+
+test "BIP21 examples parse and rebuild identically" {
+    let uris: [str; 4] = [
+        "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W",
+        "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?label=Luke-Jr",
+        "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?amount=20.3&label=Luke-Jr",
+        "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?amount=50&label=Luke-Jr&message=Donation%20for%20project%20xyz",
+    ]
+    for i in 0..uris.len() {
+        let u = parse_uri(uris[i])?
+        assert u.address == "175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W"
+        let out = build_uri(u)?
+        assert out == uris[i]
+    }
+    let u = parse_uri(uris[3])?
+    assert u.amount is .Some("50")
+    assert u.label is .Some("Luke-Jr")
+    assert u.message is .Some("Donation for project xyz")
+}
+
+test "BIP21 unknown optional params are ignored and req- params rejected" {
+    let ok = parse_uri("bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?somethingyoudontunderstand=50&somethingelseyoudontget=999")?
+    assert ok.address == "175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W"
+    let failed = try { let _u = parse_uri("bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?req-somethingyoudontunderstand=50")?; false } catch {
+        Error.UnsupportedRequiredParam => true,
+        Error.TooShort { .. } => false, Error.TooLong { .. } => false, Error.InvalidChar { .. } => false,
+        Error.MixedCase => false, Error.NoSeparator => false, Error.BadChecksum => false,
+        Error.InvalidHrp { .. } => false, Error.InvalidData => false, Error.InvalidPadding => false,
+        Error.InvalidWitnessVersion => false, Error.InvalidProgramLength => false,
+        Error.InvalidAddress => false, Error.InvalidUri => false, Error.InvalidAmount => false,
+    }
+    assert failed
+    let built = build_uri(Uri { address: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", amount: .Some("0.001"), label: .Some("A B"), message: .None })?
+    assert built == "bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.001&label=A%20B"
+}
